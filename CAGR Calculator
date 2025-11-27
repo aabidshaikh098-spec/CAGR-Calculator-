@@ -1,0 +1,438 @@
+hereimport React, { useState, useEffect, useMemo } from 'react';
+import { 
+  AreaChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ComposedChart 
+} from 'recharts';
+import { 
+  Calculator, TrendingUp, Clock, Copy, ArrowRight, AlertCircle, RefreshCw, DollarSign, IndianRupee 
+} from 'lucide-react';
+
+export default function App() {
+  const [currency, setCurrency] = useState('INR'); // 'USD' or 'INR'
+  const [startValue, setStartValue] = useState(100000);
+  const [endValue, setEndValue] = useState(250000);
+  const [years, setYears] = useState(5);
+  const [cagr, setCagr] = useState(0);
+  const [showTable, setShowTable] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [volatilitySeed, setVolatilitySeed] = useState(Date.now());
+
+  // Formatting helpers
+  const formatCurrency = (value) => {
+    // Handle empty or invalid values gracefully for display
+    if (value === '' || value === null || isNaN(value)) return '';
+    
+    return new Intl.NumberFormat(currency === 'USD' ? 'en-US' : 'en-IN', {
+      style: 'currency',
+      currency: currency,
+      maximumFractionDigits: 0,
+    }).format(value);
+  };
+
+  const formatPercent = (value) => {
+    if (isNaN(value)) return '0%';
+    return new Intl.NumberFormat('en-US', {
+      style: 'percent',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value / 100);
+  };
+
+  // Input Change Handler
+  // Allows the field to be empty without forcing a '0'
+  const handleInputChange = (setter) => (e) => {
+    const value = e.target.value;
+    if (value === '') {
+      setter('');
+    } else {
+      setter(Number(value));
+    }
+  };
+
+  // Main Calculation Logic
+  useEffect(() => {
+    // Ensure we treat empty strings as 0 for calculation checks
+    const sVal = Number(startValue);
+    const eVal = Number(endValue);
+    const yVal = Number(years);
+
+    if (sVal > 0 && yVal > 0 && eVal > 0) {
+      const result = (Math.pow(eVal / sVal, 1 / yVal) - 1) * 100;
+      setCagr(result);
+    } else {
+      setCagr(0);
+    }
+  }, [startValue, endValue, years]);
+
+  // Regenerate volatility only when main inputs change
+  useEffect(() => {
+    setVolatilitySeed(Date.now());
+  }, [startValue, endValue, years]);
+
+  // Generate Data for Chart and Table
+  const projectionData = useMemo(() => {
+    // Type coercion to ensure we don't crash on empty strings
+    const sVal = Number(startValue);
+    const eVal = Number(endValue);
+    const yVal = Number(years);
+    
+    if (!sVal || !cagr || !yVal) return [];
+    
+    const data = [];
+    let smoothValue = sVal;
+    const rate = cagr / 100;
+
+    const pseudoRandom = (seed) => {
+        const x = Math.sin(seed) * 10000;
+        return x - Math.floor(x);
+    };
+
+    for (let i = 0; i <= yVal; i++) {
+      let volatileValue;
+
+      if (i === 0) {
+        volatileValue = sVal;
+      } else if (i === yVal) {
+        volatileValue = eVal;
+      } else {
+        const noiseFactor = 0.15;
+        const randomSwing = (pseudoRandom(volatilitySeed + i) - 0.5) * 2;
+        volatileValue = smoothValue * (1 + (randomSwing * noiseFactor));
+      }
+
+      data.push({
+        year: i,
+        smoothValue: Math.round(smoothValue),
+        volatileValue: Math.round(volatileValue),
+        formattedSmooth: formatCurrency(smoothValue),
+        formattedVolatile: formatCurrency(volatileValue)
+      });
+      
+      smoothValue = smoothValue * (1 + rate);
+    }
+    return data;
+  }, [startValue, endValue, cagr, years, volatilitySeed, currency]);
+
+  // Derived Statistics
+  const sVal = Number(startValue);
+  const eVal = Number(endValue);
+  const totalReturn = eVal - sVal;
+  const totalReturnPercent = sVal > 0 ? ((eVal - sVal) / sVal) * 100 : 0;
+  const doublingTime = cagr > 0 ? 72 / cagr : 0;
+
+  const handleCopy = () => {
+    const text = `CAGR Calculation:\nStart: ${formatCurrency(startValue)}\nEnd: ${formatCurrency(endValue)}\nYears: ${years}\nCAGR: ${formatPercent(cagr)}`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 font-sans text-slate-800">
+      <div className="max-w-6xl mx-auto space-y-6">
+        
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-200">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-3">
+              <div className="p-2 bg-indigo-600 rounded-lg text-white">
+                <Calculator size={24} />
+              </div>
+              CAGR Calculator
+            </h1>
+            <p className="text-slate-500 mt-1">Calculate compound annual growth with market simulation.</p>
+          </div>
+          
+          <div className="flex items-center gap-3">
+            {/* Currency Switcher */}
+            <div className="bg-white border border-slate-200 p-1 rounded-lg flex items-center shadow-sm">
+                <button
+                    onClick={() => setCurrency('INR')}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1 ${
+                        currency === 'INR' ? 'bg-indigo-50 text-indigo-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+                    }`}
+                >
+                    <IndianRupee size={14} /> INR
+                </button>
+                <button
+                    onClick={() => setCurrency('USD')}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1 ${
+                        currency === 'USD' ? 'bg-indigo-50 text-indigo-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+                    }`}
+                >
+                    <DollarSign size={14} /> USD
+                </button>
+            </div>
+
+            <button 
+                onClick={handleCopy}
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg shadow-sm hover:bg-slate-50 transition-colors text-slate-600 font-medium text-sm h-10"
+            >
+                {copied ? <span className="text-green-600">Copied!</span> : <><Copy size={16} /> Copy</>}
+            </button>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          
+          {/* Inputs Column */}
+          <div className="lg:col-span-4 space-y-6">
+            <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+              <h2 className="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                <TrendingUp size={20} className="text-indigo-600" />
+                Investment Details
+              </h2>
+              
+              <div className="space-y-5">
+                {/* Start Value Input */}
+                <div>
+                  <label className="block text-sm font-medium text-slate-600 mb-1.5">Beginning Value</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        {currency === 'USD' ? <DollarSign size={16} /> : <IndianRupee size={16} />}
+                    </div>
+                    <input
+                      type="number"
+                      value={startValue}
+                      onChange={handleInputChange(setStartValue)}
+                      placeholder="0"
+                      className="block w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all font-semibold text-slate-700 placeholder-slate-300"
+                    />
+                  </div>
+                </div>
+
+                {/* End Value Input */}
+                <div>
+                  <label className="block text-sm font-medium text-slate-600 mb-1.5">Target/Ending Value</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        {currency === 'USD' ? <DollarSign size={16} /> : <IndianRupee size={16} />}
+                    </div>
+                    <input
+                      type="number"
+                      value={endValue}
+                      onChange={handleInputChange(setEndValue)}
+                      placeholder="0"
+                      className="block w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all font-semibold text-slate-700 placeholder-slate-300"
+                    />
+                  </div>
+                </div>
+
+                {/* Years Input */}
+                <div>
+                  <div className="flex justify-between">
+                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Period (Years)</label>
+                    <span className="text-sm font-semibold text-indigo-600">{years} Years</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="1"
+                    max="50"
+                    value={years || 1} // Fallback for slider if empty
+                    onChange={handleInputChange(setYears)}
+                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                  />
+                  <div className="mt-2">
+                    <input
+                      type="number"
+                      value={years}
+                      onChange={handleInputChange(setYears)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Stats Cards */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100">
+                <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider mb-1">Total Return</p>
+                <p className="text-lg font-bold text-emerald-800 break-words">
+                    {startValue && endValue ? formatCurrency(totalReturn) : '-'}
+                </p>
+                <p className="text-xs text-emerald-600 mt-1">
+                    {startValue && endValue ? `+${totalReturnPercent.toFixed(1)}%` : '0%'} absolute
+                </p>
+              </div>
+              <div className="bg-blue-50 p-4 rounded-xl border border-blue-100">
+                <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider mb-1">Doubling Time</p>
+                <p className="text-lg font-bold text-blue-800">
+                    {doublingTime && isFinite(doublingTime) ? `~${doublingTime.toFixed(1)} Years` : '-'}
+                </p>
+                <p className="text-xs text-blue-600 mt-1">Rule of 72</p>
+              </div>
+            </div>
+            
+            <div className="bg-indigo-900 text-white p-6 rounded-2xl shadow-lg relative overflow-hidden transition-all duration-500">
+               <div className="relative z-10 text-center">
+                 <p className="text-indigo-200 font-medium mb-1 uppercase tracking-widest text-xs">Compound Annual Growth Rate</p>
+                 <div className="text-5xl font-bold my-2 tracking-tight">
+                   {isNaN(cagr) ? '0.00' : formatPercent(cagr).replace('%', '')}
+                   <span className="text-2xl text-indigo-300">%</span>
+                 </div>
+                 <p className="text-sm text-indigo-200 mt-2 max-w-[250px] mx-auto opacity-80">
+                   Constant annual growth required to reach target
+                 </p>
+               </div>
+               <div className="absolute top-0 right-0 -mt-4 -mr-4 w-24 h-24 bg-indigo-700 rounded-full opacity-50 blur-xl"></div>
+               <div className="absolute bottom-0 left-0 -mb-4 -ml-4 w-20 h-20 bg-indigo-500 rounded-full opacity-30 blur-xl"></div>
+            </div>
+          </div>
+
+          {/* Results & Visualization Column */}
+          <div className="lg:col-span-8 space-y-6">
+            
+            {/* Chart */}
+            <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 h-[450px] flex flex-col">
+              <div className="flex items-center justify-between mb-6">
+                <div>
+                    <h3 className="text-lg font-semibold text-slate-800">Growth Trajectory</h3>
+                    <p className="text-sm text-slate-500">Smooth CAGR vs. Simulated Volatility</p>
+                </div>
+                <div className="flex gap-2 text-xs font-medium">
+                    <div className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100">
+                        <div className="w-2 h-2 rounded-full bg-indigo-500"></div> Smooth
+                    </div>
+                    <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full border border-amber-100">
+                        <div className="w-2 h-2 rounded-full bg-amber-500"></div> Volatile (Sim)
+                    </div>
+                </div>
+              </div>
+              
+              <div className="flex-grow w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={projectionData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="colorSmooth" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#6366f1" stopOpacity={0.1}/>
+                        <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis 
+                      dataKey="year" 
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: '#64748b', fontSize: 12 }}
+                      tickMargin={10}
+                    />
+                    <YAxis 
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: '#64748b', fontSize: 12 }}
+                      tickFormatter={(val) => {
+                          if(val >= 10000000) return (val/10000000).toFixed(1) + 'Cr';
+                          if(val >= 100000) return (val/100000).toFixed(0) + 'L';
+                          if(val >= 1000) return (val/1000).toFixed(0) + 'k';
+                          return val;
+                      }}
+                      width={60}
+                    />
+                    <Tooltip 
+                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                      labelFormatter={(label) => `Year ${label}`}
+                      formatter={(value, name) => [
+                          formatCurrency(value), 
+                          name === 'volatileValue' ? 'Simulated Path' : 'Smooth CAGR'
+                      ]}
+                    />
+                    
+                    {/* Smooth Area */}
+                    <Area 
+                      type="monotone" 
+                      dataKey="smoothValue" 
+                      stroke="#6366f1" 
+                      strokeWidth={2}
+                      strokeDasharray="5 5"
+                      fillOpacity={1} 
+                      fill="url(#colorSmooth)"
+                      name="smoothValue"
+                    />
+
+                    {/* Volatile Line */}
+                    <Line
+                        type="monotone"
+                        dataKey="volatileValue"
+                        stroke="#f59e0b"
+                        strokeWidth={2}
+                        dot={{ r: 3, fill: '#f59e0b', strokeWidth: 0 }}
+                        activeDot={{ r: 6 }}
+                        name="volatileValue"
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Breakdown Table Toggle */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+              <button 
+                onClick={() => setShowTable(!showTable)}
+                className="w-full flex items-center justify-between p-6 hover:bg-slate-50 transition-colors text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-slate-100 text-slate-600 rounded-lg">
+                    <Clock size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-slate-800">Yearly Breakdown</h3>
+                    <p className="text-sm text-slate-500">View detailed compound interest schedule</p>
+                  </div>
+                </div>
+                <ArrowRight 
+                  size={20} 
+                  className={`text-slate-400 transition-transform duration-300 ${showTable ? 'rotate-90' : ''}`} 
+                />
+              </button>
+
+              {showTable && (
+                <div className="border-t border-slate-100 overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200">
+                      <tr>
+                        <th className="px-6 py-3">Year</th>
+                        <th className="px-6 py-3">Start (Smooth)</th>
+                        <th className="px-6 py-3 text-amber-600">Simulated Value</th>
+                        <th className="px-6 py-3 text-right">Ideal End Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {projectionData.map((row, index) => {
+                         if (index === 0) return null;
+                         const prevRow = projectionData[index-1];
+                         
+                         return (
+                          <tr key={row.year} className="hover:bg-slate-50/50">
+                            <td className="px-6 py-4 font-medium text-slate-900">{row.year}</td>
+                            <td className="px-6 py-4 text-slate-500">{formatCurrency(prevRow.smoothValue)}</td>
+                            <td className="px-6 py-4 text-amber-600 font-medium">{row.formattedVolatile}</td>
+                            <td className="px-6 py-4 text-right font-bold text-indigo-600">{row.formattedSmooth}</td>
+                          </tr>
+                         );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Explanation / Footer */}
+            <div className="bg-blue-50 rounded-xl p-5 border border-blue-100 flex gap-4 items-start">
+              <AlertCircle className="text-blue-600 flex-shrink-0 mt-0.5" size={20} />
+              <div className="text-sm text-blue-900">
+                <p className="font-semibold mb-1">Understanding Volatility</p>
+                <p className="leading-relaxed opacity-90">
+                  Real investments rarely move in a straight line. The <strong>Orange Line</strong> above simulates how a portfolio might fluctuate significantly year-to-year (volatility) but still arrive at your target <strong>{formatCurrency(Number(endValue))}</strong>. The CAGR calculation "smooths out" this journey into the <strong>Purple Area</strong> to give you a single average rate.
+                </p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+
